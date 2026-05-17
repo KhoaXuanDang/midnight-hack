@@ -13,6 +13,7 @@ ALLOWED_IMAGE_TYPES = {
     "image/bmp",
     "image/tiff",
 }
+UPLOAD_READ_CHUNK_SIZE = 1024 * 1024
 MAX_IMAGE_DIMENSION_PIXELS = 4_000
 MAX_IMAGE_PIXELS = MAX_IMAGE_DIMENSION_PIXELS * MAX_IMAGE_DIMENSION_PIXELS
 
@@ -31,24 +32,47 @@ async def read_image_upload(file: UploadFile, max_size_bytes: int) -> bytes:
             detail="Unsupported file type. Upload a valid image file.",
         )
 
-    image_bytes = await file.read()
+    image_bytes = await _read_upload_with_size_limit(file, max_size_bytes)
     if not image_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file is empty.",
         )
 
-    if len(image_bytes) > max_size_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=(
-                "Uploaded image exceeds the "
-                f"{_format_bytes_as_mb(max_size_bytes)} size limit."
-            ),
-        )
-
     await run_in_threadpool(validate_image_bytes, image_bytes)
     return image_bytes
+
+
+async def _read_upload_with_size_limit(
+    file: UploadFile,
+    max_size_bytes: int,
+) -> bytes:
+    chunks: list[bytes] = []
+    total_bytes = 0
+
+    while True:
+        bytes_remaining = max_size_bytes + 1 - total_bytes
+        chunk = await file.read(min(UPLOAD_READ_CHUNK_SIZE, bytes_remaining))
+        if not chunk:
+            break
+
+        total_bytes += len(chunk)
+        if total_bytes > max_size_bytes:
+            _raise_upload_too_large(max_size_bytes)
+
+        chunks.append(chunk)
+
+    return b"".join(chunks)
+
+
+def _raise_upload_too_large(max_size_bytes: int) -> None:
+    raise HTTPException(
+        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        detail=(
+            "Uploaded image exceeds the "
+            f"{_format_bytes_as_mb(max_size_bytes)} size limit."
+        ),
+    )
 
 
 def validate_image_bytes(image_bytes: bytes) -> None:
