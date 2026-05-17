@@ -19,7 +19,9 @@ MAX_IMAGE_PIXELS = MAX_IMAGE_DIMENSION_PIXELS * MAX_IMAGE_DIMENSION_PIXELS
 
 def _format_bytes_as_mb(size_bytes: int) -> str:
     size_mb = size_bytes / (1024 * 1024)
-    return f"{size_mb:g}MB"
+    precision = 2 if size_mb >= 1 else 6
+    formatted_size = f"{size_mb:.{precision}f}".rstrip("0").rstrip(".") or "0"
+    return f"{formatted_size}MB"
 
 
 async def read_image_upload(file: UploadFile, max_size_bytes: int) -> bytes:
